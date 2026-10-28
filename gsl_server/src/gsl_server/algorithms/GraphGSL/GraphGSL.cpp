@@ -5,10 +5,10 @@
 #include "gsl_server/algorithms/Common/Utils/ThreadPool.hpp"
 #include "gsl_server/algorithms/GraphGSL/MovingStateGraph.hpp"
 #include <ament_index_cpp/get_package_share_directory.hpp>
+#include <dbscan/dbscan.hpp>
 #include <fmt/ranges.h>
 #include <gsl_server/algorithms/Common/Utils/Collections.hpp>
 #include <gsl_server/algorithms/Common/Utils/RosUtils.hpp>
-#include <dbscan/dbscan.hpp>
 
 #define MEASUREMENT_SORTING 0
 
@@ -76,6 +76,7 @@ namespace GSL
         pubs.sourceProbPub = rclnode->create_publisher<MarkerArray>("sourceProb", 1);
         pubs.infoGainPub = rclnode->create_publisher<MarkerArray>("infoGain", 1);
         pubs.doorwaysPub = rclnode->create_publisher<MarkerArray>("doorways", 1);
+        pubs.evalDataPub = rclnode->create_publisher<MarkerArray>("evalData", 1);
 #if ENABLE_NAIVE_EVALUATION
         naiveMapsPub = rclnode->create_publisher<MarkerArray>("/gsl_naive_maps", 1);
 #endif
@@ -174,6 +175,7 @@ namespace GSL
             move->ResetVariances();
 
         UpdateWindMaps();
+        lastEvaluationData.clear();
 
         ScopedStopwatch watch("Total evaluation time");
         simulationSystem.Reset();
@@ -226,7 +228,7 @@ namespace GSL
                                   for (const auto& map : simulationSystem.gasMapsWithRoomSource.at(node))
                                   {
                                       auto [residual, scale] = ResidualSingleSimulation(map);
-                                      if(residual < bestResidual)
+                                      if (residual < bestResidual)
                                       {
                                           bestResidual = residual;
                                           scaleBest = scale;
@@ -644,7 +646,7 @@ namespace GSL
 #else
         constexpr float confidenceThr = 0.05;
 #endif
-
+        std::vector<RegionIdentifier> points;
         std::vector<float> measured;
         std::vector<float> simulated;
         std::vector<float> measurementUncertainty;
@@ -667,6 +669,7 @@ namespace GSL
                     continue;
                 }
 
+                points.push_back(RegionIdentifier{.node = room.get(), .indices = measuredLocal.metadata.indices2D(i)});
                 measured.push_back(cell.meanAndVariance.mean);
                 simulated.push_back(localSimMap.at(i));
                 measurementUncertainty.push_back(1 - measuredLocal.data.at(i).confidence);
@@ -686,8 +689,28 @@ namespace GSL
 #else
         NACCeres::SingleScale result = NACCeres::FitSingleScale(simulated, measured, measurementUncertainty, simUncertainty);
 
-        float finalResidual = result.result.TotalResidual() + skippedCellsResidual;
-        return {finalResidual / graph.TotalFreeCellsCount(), result.scale};
+        std::vector<dbscan::point3> data(measured.size());
+        for (size_t i = 0; i < measured.size(); i++)
+        {
+            Vector2 coords = As<RoomNode>(points.at(i).node)->GetOccupancy().metadata.indicesToCoordinates(points.at(i).indices);
+            data.at(i) = dbscan::point3(coords.x, coords.y, result.result.residuals.at(i) * dbscanErrorScale);
+        }
+
+        std::vector<std::vector<size_t>> clusters = dbscan::dbscan(data, dbscanEps, 1);
+        // GSL_INFO("Source {} -- {} clusters", simMap.source->GetPoint(), clusters.size());
+
+        float finalResidual = skippedCellsResidual;
+        for (const auto& cluster : clusters)
+        {
+            Utils::RunningWeightedMean averageResidual;
+            for (size_t i : cluster)
+                averageResidual.Update(result.result.residuals.at(i), 1.0);
+            finalResidual += std::pow(averageResidual.Mean(), residualPow);
+        }
+
+        lastEvaluationData[simMap.source] = EvaluationData{points, measured, simulated, result.result.residuals, clusters};
+        size_t numCells = graph.TotalFreeCellsCount() - measured.size() + clusters.size();
+        return {finalResidual / numCells, result.scale};
 #endif
     }
 
@@ -788,11 +811,101 @@ namespace GSL
         }
 #endif
         pubs.sourceProbPub->publish(graph.VisualizeSourceProbs());
+        VisualizeEvalData();
         UpdateExpectedValue();
         Utils::publishPositionWCovariance(vmath::WithZ(expectedValue, 0.6), cov, "/expected_source_position");
 
         if (auto move = As<MovingStateGraph>(movingState))
             pubs.infoGainPub->publish(move->VisualizeInfoGain());
+    }
+
+    void GraphGSL::VisualizeEvalData()
+    {
+        if (!simulationSystem.gasMapsWithRoomSource.contains(simulationViz.selectedNode))
+            return;
+
+        auto& gasMaps = simulationSystem.gasMapsWithRoomSource.at(simulationViz.selectedNode);
+        if (simulationViz.simulationIndex >= gasMaps.size())
+            return;
+
+        Graph_internal::CompleteMap& map = gasMaps.at(simulationViz.simulationIndex);
+        if (!lastEvaluationData.contains(map.source))
+            return;
+
+        EvaluationData data = lastEvaluationData.at(map.source);
+
+        MarkerArray markers;
+        auto residualColor = [&](float residual)
+        {
+            return Utils::valueToColor(residual, 0, graph.vizOptions.maxResidual, Utils::ValueColorMode::Linear, Utils::Colors::ColorMaps::Plasma);
+        };
+        // residuals
+        Marker residualsMarker;
+        residualsMarker.header.frame_id = "map";
+        residualsMarker.type = Marker::POINTS;
+        residualsMarker.action = Marker::ADD;
+        residualsMarker.id = 0;
+
+        for (size_t i = 0; i < data.points.size(); ++i)
+        {
+            const auto& point = data.points.at(i);
+            if (!Is<RoomNode>(point.node))
+                continue;
+            auto roomNode = As<RoomNode>(point.node);
+            Grid2DMetadata vizMetadata = roomNode->GetSourceProbabilities().metadata;
+            vizMetadata.origin = vizMetadata.origin * graph.vizOptions.nodeSeparationViz;
+
+            Vector2 coords = vizMetadata.indicesToCoordinates(point.indices);
+            residualsMarker.points.push_back(Point{}.set__x(coords.x).set__y(coords.y));
+            residualsMarker.colors.push_back(residualColor(data.residuals.at(i)));
+            residualsMarker.scale.x = roomNode->GetOccupancy().metadata.cellSize;
+            residualsMarker.scale.y = roomNode->GetOccupancy().metadata.cellSize;
+        }
+        markers.markers.push_back(residualsMarker);
+
+        // clusters
+        for (size_t i = 0; i < data.clusters.size(); ++i)
+        {
+            const auto& cluster = data.clusters.at(i);
+            Marker clusterMarker;
+            clusterMarker.header.frame_id = "map";
+            clusterMarker.type = Marker::SPHERE;
+            clusterMarker.action = Marker::ADD;
+            clusterMarker.scale.set__x(0.2).set__y(0.2).set__z(0.2);
+            clusterMarker.id = i + 1;
+
+            Vector2 coords = {0, 0};
+            float residual = 0;
+            for (size_t index : cluster)
+            {
+                const auto& node = data.points.at(index).node;
+                if (!Is<RoomNode>(node))
+                    continue;
+                auto roomNode = As<RoomNode>(node);
+                Grid2DMetadata vizMetadata = roomNode->GetSourceProbabilities().metadata;
+                vizMetadata.origin = vizMetadata.origin * graph.vizOptions.nodeSeparationViz;
+
+                const auto& point = data.points.at(index);
+                Vector2 coord = vizMetadata.indicesToCoordinates(point.indices);
+                coords += coord;
+                residual += data.residuals.at(index);
+            }
+            coords = coords / cluster.size();
+            residual = residual / cluster.size();
+
+            clusterMarker.pose.position.set__x(coords.x).set__y(coords.y);
+            clusterMarker.color = residualColor(residual);
+
+            markers.markers.push_back(clusterMarker);
+        }
+
+        static size_t numMarkersLastIt = markers.markers.back().id;
+        if (markers.markers.back().id != numMarkersLastIt)
+        {
+            Utils::ClearMarkers(pubs.evalDataPub);
+            numMarkersLastIt = markers.markers.back().id;
+        }
+        pubs.evalDataPub->publish(markers);
     }
 
 } // namespace GSL

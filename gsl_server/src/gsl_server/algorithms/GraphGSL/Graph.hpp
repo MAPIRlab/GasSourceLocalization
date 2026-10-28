@@ -49,6 +49,7 @@ namespace GSL
             float cellProbMin = 1e-5;
             float maxConcentration = 10.0;
             float maxInfoGain = 1e-2;
+            float maxResidual = 1;
         } vizOptions;
 
     private:

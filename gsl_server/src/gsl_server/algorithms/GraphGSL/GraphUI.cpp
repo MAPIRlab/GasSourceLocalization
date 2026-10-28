@@ -104,6 +104,8 @@ namespace GSL
             ImGui::SetNextItemWidth(100);
             ImGui::DragFloat("Max concentration", &gsl->graph.vizOptions.maxConcentration, 0.1, 0., 100.);
             ImGui::SetNextItemWidth(100);
+            ImGui::DragFloat("Max residual", &gsl->graph.vizOptions.maxResidual, 0.1, 0., 100.);
+            ImGui::SetNextItemWidth(100);
             ImGui::DragFloat("Max info gain", &gsl->graph.vizOptions.maxInfoGain, 1e-2, 0., 100., "%.2e");
             ImGui::SameLine();
 
@@ -130,6 +132,10 @@ namespace GSL
             ImGui::DragFloat("Probability max color", &gsl->graph.vizOptions.cellProbMax, 1e-4, 1e-5, 1.0, "%.2e");
             ImGui::SetNextItemWidth(100);
             ImGui::DragFloat("Expected value proportion", &gsl->expectedValueProportion, 0.01, 0.0, 1.0, "%.2f");
+            ImGui::SetNextItemWidth(100);
+            ImGui::DragFloat("DBSCAN eps", &gsl->dbscanEps, 0.0, 0.0, 10.0, "%.2f");
+            ImGui::SetNextItemWidth(100);
+            ImGui::DragFloat("DBSCAN error scale", &gsl->dbscanErrorScale, 0.0, 0.0, 10.0, "%.2f");
         }
         ImGui::End();
 
@@ -233,6 +239,9 @@ namespace GSL
             ImGui::DragFloat("Likelihood sigma", &gsl->likelihoodSigma, 0, 0, 1e4, "%.2e");
             ImGui::SetNextItemWidth(100);
             ImGui::DragFloat("Uncertainty sigma", &gsl->uncertaintySigma, 0, 1e1, 1e3, "%.2e");
+            ImGui::SetNextItemWidth(100);
+            ImGui::DragFloat("Residual power", &gsl->residualPow, 0.1, 0.1, 10.0, "%.2f");
+            
             if (ImGui::Button("Evaluate Source Probs"))
             {
                 gsl->functionQueue.submit([this]()

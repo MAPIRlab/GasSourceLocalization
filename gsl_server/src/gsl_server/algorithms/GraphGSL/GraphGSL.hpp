@@ -42,12 +42,18 @@ namespace GSL
         void GetNodeResidual(std::shared_ptr<PlaceNode> sourceNode, std::vector<NodeResult>& nodeResiduals, std::mutex& mtx);
         void CalculateNodeProbabilities(const std::vector<NodeResult>& nodeResiduals);
 
+        void VisualizeEvalData();
     private:
         Graph graph;
         Graph_internal::SimulationSystem simulationSystem;
         
-        float likelihoodSigma = 5e2;
+        float likelihoodSigma = 2e4;
         float uncertaintySigma = 1e2;
+        float residualPow = 1.3;
+
+        float dbscanEps = 1.5;
+        float dbscanErrorScale = 5;
+
         std::map<const PlaceNode*, float> roomSourceProbabilities;
         std::map<RegionIdentifier, float> bestResidualPerCell; // to generate an optimistic estimation of the residual in the source node at the coarse level
         
@@ -57,6 +63,16 @@ namespace GSL
 
         // Visualization
         //-----------------------------------
+        struct EvaluationData
+        {
+            std::vector<RegionIdentifier> points;
+            std::vector<float> measured;
+            std::vector<float> simulated;
+            std::vector<float> residuals;
+            std::vector<std::vector<size_t>> clusters;
+        };
+        std::map<std::shared_ptr<Graph_internal::Source>, EvaluationData> lastEvaluationData;
+
         struct Pubs
         {
             rclcpp::Publisher<MarkerArray>::SharedPtr graphPub;
@@ -69,6 +85,7 @@ namespace GSL
             rclcpp::Publisher<MarkerArray>::SharedPtr sourceProbPub;
             rclcpp::Publisher<MarkerArray>::SharedPtr infoGainPub;
             rclcpp::Publisher<MarkerArray>::SharedPtr doorwaysPub;
+            rclcpp::Publisher<MarkerArray>::SharedPtr evalDataPub;
         } pubs;
 
         struct SimulationViz

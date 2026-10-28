@@ -53,6 +53,8 @@ namespace GSL::KernelDMVW
             float weight = Utils::evaluate2DGaussian(offset, finalSigma, windAngle) / maxW;
             KernelCell& cell = grid.dataAt(indices);
             weight = std::pow(weight, params.omegaConcentrationSpatial);
+            if (weight < 0.7)
+                continue;
             cell.meanAndVariance.Update(concentration, weight);
             cell.omega += weight;
             cell.confidence = 1 - std::exp(-cell.omega / params.sigmaOmega);

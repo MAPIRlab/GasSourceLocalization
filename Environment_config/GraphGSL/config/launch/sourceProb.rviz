@@ -204,17 +204,17 @@ Visualization Manager:
         Value: /gsl_graph
       Value: true
     - Class: rviz_default_plugins/MarkerArray
-      Enabled: true
+      Enabled: false
       Name: Occupancy_nodes
       Namespaces:
-        "": true
+        {}
       Topic:
         Depth: 5
         Durability Policy: Volatile
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /gsl_occupancy
-      Value: true
+      Value: false
     - Class: rviz_default_plugins/MarkerArray
       Enabled: false
       Name: Doorways
@@ -252,7 +252,7 @@ Visualization Manager:
         Value: /PioneerP3DX/infoGain
       Value: false
     - Class: rviz_default_plugins/MarkerArray
-      Enabled: true
+      Enabled: false
       Name: SimGasMaps
       Namespaces:
         {}
@@ -262,7 +262,7 @@ Visualization Manager:
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /PioneerP3DX/simGasMaps
-      Value: true
+      Value: false
     - Class: rviz_default_plugins/MarkerArray
       Enabled: false
       Name: MeasuredGasMaps
@@ -359,6 +359,18 @@ Visualization Manager:
         Reliability Policy: Reliable
         Value: /uncertainty
       Value: false
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: EvalData
+      Namespaces:
+        "": true
+      Topic:
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /PioneerP3DX/evalData
+      Value: true
   Enabled: true
   Global Options:
     Background Color: 183; 194; 217
@@ -414,11 +426,11 @@ Visualization Manager:
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Scale: 54.15096664428711
+      Scale: 73.70301818847656
       Target Frame: <Fixed Frame>
       Value: TopDownOrtho (rviz_default_plugins)
-      X: 6.228376388549805
-      Y: 4.595988750457764
+      X: 4.330862998962402
+      Y: 5.048655986785889
     Saved: ~
 Window Geometry:
   Displays:
